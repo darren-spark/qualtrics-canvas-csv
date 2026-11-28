@@ -1,0 +1,7 @@
+Student,ID,SIS User ID,SIS Login ID,Section,Intro Survey (5501),Peer Evaluation (5502),Current Points,Final Score
+    Points Possible,,,,,5.00,10.00,(read only),(read only)
+"Rivera, Sam",100001,A001,sr101,Section 001,,,0,0
+"Chen, Alex",100002,A002,ac202,Section 001,4.00,,4,80
+"Okafor, Jordan",100003,A003,jo303,Section 002,,,0,0
+"Patel, Riley",100004,A004,riley.patel@example.edu,Section 002,,,0,0
+"Student, Test",100099,,a1b2c3d4,Section 001,,,0,0

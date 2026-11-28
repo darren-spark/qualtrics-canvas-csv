@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- This page makes no network connections. The browser blocks them all. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>Qualtrics-Canvas CSV Helper</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --card: #ffffff; --ink: #1d1d1f; --muted: #5f6368;
+    --line: #d9d9d6; --accent: #1f5fbf; --ok: #1e7b34; --warn: #9a5b00; --bad: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141416; --card: #1e1e21; --ink: #ececec; --muted: #a3a3a8;
+      --line: #36363b; --accent: #7fb0ff; --ok: #6fcf86; --warn: #f0b45a; --bad: #ff8a80;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.55 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.7rem; margin: 0 0 6px; }
+  h2 { font-size: 1.2rem; margin: 0 0 8px; }
+  p { margin: 0 0 12px; }
+  .lead { color: var(--muted); }
+  .note { border-left: 4px solid var(--ok); padding: 8px 12px; background: var(--card); margin: 16px 0 24px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 20px; margin: 0 0 20px; }
+  label { display: block; font-weight: 600; margin: 14px 0 4px; }
+  .hint { font-weight: 400; color: var(--muted); font-size: .92rem; }
+  input[type=text], input[type=number], select { font: inherit; padding: 6px 8px; border: 1px solid var(--line);
+    border-radius: 6px; background: var(--bg); color: var(--ink); width: 100%; max-width: 360px; }
+  input[type=file] { font: inherit; max-width: 100%; }
+  .check { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; }
+  .check input { margin-top: 5px; }
+  button { font: inherit; font-weight: 600; margin-top: 16px; padding: 8px 16px; border-radius: 6px; border: 0;
+    background: var(--accent); color: #fff; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  @media (prefers-color-scheme: dark) { button { color: #111; } }
+  .out { margin-top: 14px; font-size: .95rem; }
+  .out ul { margin: 6px 0 0; padding-left: 20px; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  footer { color: var(--muted); font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Qualtrics-Canvas CSV Helper</h1>
+  <p class="lead">Give each student a personal Qualtrics link tied to their Canvas ID. Then turn the responses into a file you can import into the Canvas gradebook.</p>
+  <p class="note">Your files stay on this computer. This page runs in your browser and is blocked from making any network connections, so nothing is uploaded anywhere.</p>
+
+  <section>
+    <h2>1. Make a Qualtrics contact file</h2>
+    <p>In Canvas, go to Grades, then Export, and download the gradebook CSV. Pick it here.</p>
+    <label for="gb">Canvas gradebook export (.csv)</label>
+    <input type="file" id="gb" accept=".csv,text/csv">
+    <label for="domain">Email domain <span class="hint">(only if your export has usernames instead of emails, like yourschool.edu)</span></label>
+    <input type="text" id="domain" placeholder="yourschool.edu">
+    <button id="makeContacts" disabled>Download contact file</button>
+    <div class="out" id="contactsOut"></div>
+  </section>
+
+  <section>
+    <h2>2. Upload it to Qualtrics and send the survey</h2>
+    <p>In Qualtrics, add the contact file as a new contact list, then send the survey to that list by email. Each student gets a personal link, and their Canvas ID comes back with their answers.</p>
+  </section>
+
+  <section>
+    <h2>3. Make a Canvas import file</h2>
+    <p>In Qualtrics, download the responses as a CSV. Pick it here, along with the same gradebook export from step 1.</p>
+    <label for="resp">Qualtrics responses (.csv)</label>
+    <input type="file" id="resp" accept=".csv,text/csv">
+    <label for="col">Canvas assignment to give credit in</label>
+    <select id="col" disabled><option>Pick the gradebook export first</option></select>
+    <label for="pts">Points for finishing</label>
+    <input type="number" id="pts" min="0" step="any">
+    <label class="check"><input type="checkbox" id="keep" checked> Don't change grades that are already entered</label>
+    <button id="makeImport" disabled>Download Canvas import file</button>
+    <div class="out" id="importOut"></div>
+  </section>
+
+  <section>
+    <h2>4. Import it into Canvas</h2>
+    <p>In Canvas, go to Grades, then Import, and pick the file. Canvas shows you every change before anything is saved. Look it over, then save.</p>
+  </section>
+
+  <footer>
+    <p>Made by Darren Smith. Not made by or supported by Qualtrics or Instructure. Check your school's rules on student data before you use it.</p>
+  </footer>
+</main>
+
+<script id="core">
+/* ---------- CSV ---------- */
+function parseCSV(text) {
+  text = String(text).replace(/^﻿/, '');
+  const rows = [];
+  let row = [], field = '', inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQuotes) {
+      if (c === '"') {
+        if (text[i + 1] === '"') { field += '"'; i++; } else inQuotes = false;
+      } else field += c;
+    } else if (c === '"') inQuotes = true;
+    else if (c === ',') { row.push(field); field = ''; }
+    else if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
+    else if (c !== '\r') field += c;
+  }
+  if (field !== '' || row.length) { row.push(field); rows.push(row); }
+  return rows.filter(r => r.some(cell => cell.trim() !== ''));
+}
+
+function toCSV(rows) {
+  return rows.map(r => r.map(cell => {
+    const s = cell == null ? '' : String(cell);
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }).join(',')).join('\r\n') + '\r\n';
+}
+
+/* ---------- Canvas gradebook export ---------- */
+const ID_COLUMNS = ['Student', 'ID', 'SIS User ID', 'SIS Login ID', 'Section'];
+
+function readGradebook(text) {
+  const rows = parseCSV(text);
+  if (!rows.length) throw new Error('The gradebook file is empty.');
+  const header = rows[0].map(h => h.trim());
+  const at = name => header.indexOf(name);
+  if (at('Student') < 0 || at('ID') < 0) {
+    throw new Error("This doesn't look like a Canvas gradebook export. It needs Student and ID columns.");
+  }
+  let pointsRow = null;
+  const students = [];
+  for (const r of rows.slice(1)) {
+    const name = (r[at('Student')] || '').trim();
+    const id = (r[at('ID')] || '').trim();
+    if (name === 'Points Possible') { pointsRow = r; continue; }
+    if (!id || !/^\d+$/.test(id)) continue;            // "Manual Posting" and other non-student rows
+    if (name === 'Student, Test' || name === 'Test Student') continue;
+    students.push({ name, id, row: r });
+  }
+  // Assignment columns end in the Canvas assignment number, like "Intro Survey (5501)".
+  const assignments = header
+    .map((h, i) => ({ name: h, index: i }))
+    .filter(c => !ID_COLUMNS.includes(c.name) && /\(\d+\)\s*$/.test(c.name))
+    .map(c => ({ ...c, points: pointsRow ? parseFloat(pointsRow[c.index]) : NaN }));
+  return { header, at, pointsRow, students, assignments };
+}
+
+function splitName(sortable) {
+  const comma = sortable.indexOf(', ');
+  if (comma > 0) return { first: sortable.slice(comma + 2).trim(), last: sortable.slice(0, comma).trim() };
+  const parts = sortable.trim().split(/\s+/);
+  return { first: parts.slice(0, -1).join(' '), last: parts[parts.length - 1] || '' };
+}
+
+function makeContacts(gb, domain) {
+  domain = String(domain || '').trim().replace(/^@/, '');
+  const login = gb.at('SIS Login ID');
+  const out = [['FirstName', 'LastName', 'Email', 'ExternalDataReference']];
+  const noEmail = [];
+  for (const s of gb.students) {
+    const { first, last } = splitName(s.name);
+    const user = login >= 0 ? (s.row[login] || '').trim() : '';
+    let email = '';
+    if (user.includes('@')) email = user;
+    else if (user && domain) email = user + '@' + domain;
+    if (!email) noEmail.push(s.name);
+    out.push([first, last, email, s.id]);
+  }
+  return { csv: toCSV(out), count: gb.students.length, noEmail };
+}
+
+/* ---------- Qualtrics responses ---------- */
+const SKIP_STATUS = ['1', '2', '8', '9', '12', '17', 'survey preview', 'survey test', 'spam', 'preview spam',
+  'imported spam', 'offline survey preview'];
+
+function readResponses(text) {
+  const rows = parseCSV(text);
+  if (!rows.length) throw new Error('The responses file is empty.');
+  const header = rows[0].map(h => h.trim());
+  const ref = ['ExternalReference', 'ExternalDataReference', 'External Data Reference']
+    .map(n => header.indexOf(n)).find(i => i >= 0);
+  const fin = header.indexOf('Finished');
+  const status = header.indexOf('Status');
+  if (ref === undefined) throw new Error("Couldn't find the External Data Reference column in the responses file.");
+  if (fin < 0) throw new Error("Couldn't find the Finished column in the responses file.");
+  const finished = new Set();
+  let previews = 0;
+  for (const r of rows.slice(1)) {
+    const f = (r[fin] || '').trim().toLowerCase();
+    if (!['1', '0', 'true', 'false'].includes(f)) continue;  // Qualtrics' extra header rows
+    if (status >= 0 && SKIP_STATUS.includes((r[status] || '').trim().toLowerCase())) { previews++; continue; }
+    const id = (r[ref] || '').trim();
+    if (id && (f === '1' || f === 'true')) finished.add(id);
+  }
+  return { finished, previews };
+}
+
+/* ---------- Canvas import file ---------- */
+function makeImport(gb, resp, colIndex, points, keepExisting) {
+  const keep = ID_COLUMNS.map(n => gb.at(n)).filter(i => i >= 0);
+  const cols = [...keep, colIndex];
+  const out = [cols.map(i => gb.header[i])];
+  if (gb.pointsRow) out.push(cols.map(i => gb.pointsRow[i] || ''));
+  const known = new Set();
+  const result = { credited: [], alreadyGraded: [], notFinished: 0, unmatched: [] };
+  for (const s of gb.students) {
+    known.add(s.id);
+    const row = cols.map(i => s.row[i] || '');
+    const current = (s.row[colIndex] || '').trim();
+    if (resp.finished.has(s.id)) {
+      if (keepExisting && current !== '') result.alreadyGraded.push(s.name);
+      else { row[row.length - 1] = String(points); result.credited.push(s.name); }
+    } else result.notFinished++;
+    out.push(row);
+  }
+  for (const id of resp.finished) if (!known.has(id)) result.unmatched.push(id);
+  result.csv = toCSV(out);
+  return result;
+}
+</script>
+
+<script>
+const $ = id => document.getElementById(id);
+let gradebook = null, responses = null;
+
+function readFile(input) {
+  return input.files[0] ? input.files[0].text() : Promise.resolve(null);
+}
+function download(name, text) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function esc(s) {
+  return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+function show(el, html) { $(el).innerHTML = html; }
+function n(count, one, many) { return count + ' ' + (count === 1 ? one : many); }
+function list(items, max = 10) {
+  const shown = items.slice(0, max).map(i => `<li>${esc(i)}</li>`).join('');
+  return `<ul>${shown}${items.length > max ? `<li>and ${items.length - max} more</li>` : ''}</ul>`;
+}
+function refreshButtons() {
+  $('makeContacts').disabled = !gradebook;
+  $('makeImport').disabled = !(gradebook && responses && gradebook.assignments.length);
+}
+
+$('gb').addEventListener('change', async () => {
+  gradebook = null;
+  try {
+    const text = await readFile($('gb'));
+    if (text) {
+      gradebook = readGradebook(text);
+      show('contactsOut', `<p class="ok">Found ${n(gradebook.students.length, 'student', 'students')}.</p>`);
+      const sel = $('col');
+      sel.innerHTML = gradebook.assignments.length
+        ? gradebook.assignments.map(a => `<option value="${a.index}">${esc(a.name)}</option>`).join('')
+        : '<option>No assignments found in this export</option>';
+      sel.disabled = !gradebook.assignments.length;
+      sel.dispatchEvent(new Event('change'));
+    }
+  } catch (e) { show('contactsOut', `<p class="bad">${esc(e.message)}</p>`); }
+  refreshButtons();
+});
+
+$('col').addEventListener('change', () => {
+  if (!gradebook) return;
+  const a = gradebook.assignments.find(x => String(x.index) === $('col').value);
+  if (a && !isNaN(a.points)) $('pts').value = a.points;
+});
+
+$('resp').addEventListener('change', async () => {
+  responses = null;
+  try {
+    const text = await readFile($('resp'));
+    if (text) {
+      responses = readResponses(text);
+      const skipped = responses.previews ? ` Skipped ${n(responses.previews, 'preview or test response', 'preview or test responses')}.` : '';
+      show('importOut', `<p class="ok">Found ${n(responses.finished.size, 'finished response', 'finished responses')}.${skipped}</p>`);
+    }
+  } catch (e) { show('importOut', `<p class="bad">${esc(e.message)}</p>`); }
+  refreshButtons();
+});
+
+$('makeContacts').addEventListener('click', () => {
+  const r = makeContacts(gradebook, $('domain').value);
+  download('qualtrics-contacts.csv', r.csv);
+  let html = `<p class="ok">Downloaded qualtrics-contacts.csv with ${n(r.count, 'student', 'students')}.</p>`;
+  if (r.noEmail.length) {
+    html += `<p class="warn">${r.noEmail.length === 1 ? '1 student has' : r.noEmail.length + ' students have'} no email address. Add your school's email domain above, or fill them in by hand before you upload:</p>` + list(r.noEmail);
+  }
+  show('contactsOut', html);
+});
+
+$('makeImport').addEventListener('click', () => {
+  const points = parseFloat($('pts').value);
+  if (isNaN(points)) { show('importOut', '<p class="bad">Enter the points for finishing.</p>'); return; }
+  const r = makeImport(gradebook, responses, Number($('col').value), points, $('keep').checked);
+  download('canvas-import.csv', r.csv);
+  let html = `<p class="ok">Downloaded canvas-import.csv. ${r.credited.length === 1 ? '1 student gets' : r.credited.length + ' students get'} ${n(points, 'point', 'points')}.</p>`;
+  if (r.alreadyGraded.length) html += `<p>${r.alreadyGraded.length === 1 ? '1 student' : r.alreadyGraded.length + ' students'} finished but already had a grade, so ${r.alreadyGraded.length === 1 ? 'that grade was' : 'those grades were'} left alone.</p>`;
+  html += `<p>${r.notFinished === 1 ? "1 student hasn't" : r.notFinished + " students haven't"} finished. Their grades are unchanged.</p>`;
+  if (r.unmatched.length) {
+    html += `<p class="warn">${r.unmatched.length === 1 ? "1 finished response doesn't" : r.unmatched.length + " finished responses don't"} match anyone in the gradebook. Check these Canvas IDs:</p>` + list(r.unmatched);
+  }
+  show('importOut', html);
+});
+</script>
+</body>
+</html>
